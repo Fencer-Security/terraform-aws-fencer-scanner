@@ -29,6 +29,28 @@ After `terraform apply`, paste the `role_arn` output into the AWS connection for
 validates the connection by assuming the role, so a successful connection confirms the trust policy,
 external ID, and permissions are all correct.
 
+### Use from Pulumi
+
+Pulumi consumes this module directly — no rewrite. Add it to your project, then instantiate the generated
+`Module` component (works in TypeScript, Python, Go, or YAML):
+
+```bash
+pulumi package add terraform-module Fencer-Security/fencer-scanner/aws 1.0.0 fencerscanner
+```
+
+```ts
+import * as fencerscanner from "@pulumi/fencerscanner";
+
+const scanner = new fencerscanner.Module("fencer-scanner", {
+  fencer_scanner_principal_arn: "arn:aws:iam::000000000000:role/fencer-scanner",
+  external_id: "your-external-id-from-fencer",
+});
+
+export const fencerRoleArn = scanner.role_arn;
+```
+
+Inputs and outputs mirror the module's variables/outputs documented below.
+
 ### What gets created
 
 - A customer-managed policy (`FencerAdditionalViewPrivileges`) with the read-only actions Fencer needs
