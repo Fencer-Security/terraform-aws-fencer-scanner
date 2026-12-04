@@ -53,6 +53,18 @@ variable "override_policy_json" {
   }
 }
 
+variable "enable_content_scanning" {
+  type        = bool
+  description = "Attach the content policy so Fencer can read Lambda code and layers, container image layers and CloudWatch log events for secret and vulnerability scanning. Set false to scan configuration only, and mark the connection configuration-only in Fencer."
+  default     = true
+}
+
+variable "content_policy_name" {
+  type        = string
+  description = "Name of the customer-managed policy holding Fencer's content reads. Only created when enable_content_scanning is true."
+  default     = "FencerContentScanPrivileges"
+}
+
 variable "enable_eks_container_scanning" {
   type        = bool
   description = "Grant the scanner role Kubernetes read access (EKS access entries) so Fencer can scan containers running in the listed EKS clusters."
