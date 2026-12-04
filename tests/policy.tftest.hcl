@@ -168,6 +168,26 @@ run "content_policy_holds_exactly_the_content_reads" {
   }
 }
 
+run "the_readme_documents_what_the_policies_grant" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      for action in jsondecode(file("${path.module}/content_policy.json")).Statement[0].Action :
+      strcontains(file("${path.module}/README.md"), "`${action}`")
+    ])
+    error_message = "README.md does not list every action in content_policy.json."
+  }
+
+  assert {
+    condition = (
+      contains(jsondecode(file("${path.module}/policy.json")).Statement[0].Action, "glue:GetConnections") ==
+      strcontains(file("${path.module}/README.md"), "`glue:GetConnections`")
+    )
+    error_message = "README.md must document glue:GetConnections exactly while policy.json grants it, because it can return a connection password."
+  }
+}
+
 run "both_policies_fit_the_role_policy_quotas" {
   command = plan
 

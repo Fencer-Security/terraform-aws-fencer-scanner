@@ -5,9 +5,14 @@ configuration scanning requires. It creates a cross-account IAM role that Fencer
 external ID), attaches the required read-only policies, and optionally grants Kubernetes read access for
 EKS container scanning.
 
-The configuration policy reads configuration only. A second policy, attached by default, lets Fencer read
-stored content (Lambda code and layers, container image layers, CloudWatch log events) for secret and
-vulnerability scanning. Set `enable_content_scanning = false` to leave it out.
+The configuration policy reads configuration, not stored data, with one exception: `glue:GetConnections`, which
+Fencer's AWS Glue connection check needs. It returns the properties of Glue connections, and those can include
+a password. To withhold it, pass `override_policy_json` without that action; the Glue connection check then
+cannot run.
+
+A second policy, attached by default, lets Fencer read stored content (Lambda code and layers, container image
+layers, CloudWatch log events) for secret and vulnerability scanning. Set `enable_content_scanning = false` to
+leave it out.
 
 This is the Infrastructure-as-Code equivalent of the manual console steps shown in the Fencer AWS
 connection wizard — apply it instead of clicking through them.
@@ -58,7 +63,8 @@ Inputs and outputs mirror the module's variables/outputs documented below.
 ### What gets created
 
 - A customer-managed policy (`FencerAdditionalViewPrivileges`) with the read-only configuration actions Fencer
-  needs (the exact list lives in [`policy.json`](./policy.json)). It grants no action that returns stored data.
+  needs (the exact list lives in [`policy.json`](./policy.json)). It grants no action that returns stored data,
+  except `glue:GetConnections` (see above).
 - A customer-managed policy (`FencerContentScanPrivileges`), unless `enable_content_scanning` is `false`, with
   the content reads listed in [`content_policy.json`](./content_policy.json).
 - An IAM role (`FencerScannerRole`) whose trust policy allows only the Fencer scanner principal to
@@ -71,6 +77,20 @@ Inputs and outputs mirror the module's variables/outputs documented below.
 `policy.json` and `content_policy.json` are generated from Fencer's single source of truth; the console
 instructions, this module, and the CLI setup script all derive from them, so they never drift apart. Do not
 edit them by hand.
+
+### What the content policy allows
+
+`content_policy.json` grants exactly these actions, on all resources, and no wildcards:
+
+| Action | What it lets Fencer do |
+| --- | --- |
+| `lambda:GetFunction` | Download a Lambda function's code and read its container image URI, for secret checks and for linking functions to images. |
+| `lambda:GetLayerVersion` | Download Lambda layer content, for secret checks. |
+| `lambda:GetLayerVersionByArn` | Download Lambda layer content from a layer's ARN, for secret checks. |
+| `ecr:BatchGetImage` | Read container image manifests, for secret checks and vulnerability scanning. |
+| `ecr:GetDownloadUrlForLayer` | Download container image layers, for secret checks and vulnerability scanning. |
+| `ecr:GetAuthorizationToken` | Sign in to the account's container registry so Fencer can pull images. |
+| `logs:FilterLogEvents` | Read CloudWatch log events, for secret checks. |
 
 ### Configuration-only scanning
 
@@ -90,6 +110,26 @@ With the content policy left out, Fencer cannot read Lambda code, container imag
 the connection configuration-only in Fencer too, so those checks are reported as not run and container images
 are not pulled. Switching `enable_content_scanning` from `true` to `false` detaches and deletes the content
 policy on the next apply.
+
+### Upgrading from 1.0
+
+Version 1.1 splits the policy in two and narrows the configuration policy. With the same inputs,
+`terraform plan` on an existing 1.0 deployment shows:
+
+```text
+aws_iam_policy.additional_view will be updated in-place
+aws_iam_policy.content_scan[0] will be created
+aws_iam_role_policy_attachment.content_scan[0] will be created
+Plan: 2 to add, 1 to change, 0 to destroy.
+```
+
+- `FencerAdditionalViewPrivileges` is updated in place. It no longer includes the content reads or broad wildcards
+  such as `s3:Get*`, `lambda:Get*`, `ecr:Get*` and `logs:Get*`, and it gains the latest read-only actions.
+- `FencerContentScanPrivileges` is created and attached, so Fencer keeps reading Lambda code and layers, container
+  image layers and CloudWatch log events.
+- Nothing is destroyed. The role and its trust policy do not change.
+- To keep Fencer out of stored content, set `enable_content_scanning = false` before you apply. The plan then shows
+  only the in-place update of the configuration policy. Mark the connection configuration-only in Fencer as well.
 
 ### Container scanning (optional)
 
