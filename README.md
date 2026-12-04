@@ -165,6 +165,19 @@ module "fencer_scanner" {
 - Terraform `>= 1.5`
 - AWS provider `>= 5.0`
 
+### Testing
+
+```bash
+terraform init -backend=false
+terraform test                  # mocked provider: variables, resources, trust policy, policy-file properties
+tests/integration/run.sh        # real AWS provider against a moto server
+```
+
+`terraform test` needs Terraform 1.7 or later. The integration script needs the AWS CLI, Python 3, and either
+`pip install 'moto[server]==5.2.6'` or `uvx`. It applies the module, checks what the emulated IAM API stored,
+switches content scanning off and on, and destroys it. Moto does not evaluate IAM policies, so what the
+policies allow is checked offline in `tests/policy.tftest.hcl`.
+
 ### License
 
 [MIT](./LICENSE)
