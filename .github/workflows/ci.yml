@@ -39,3 +39,35 @@ jobs:
       - uses: terraform-linters/setup-tflint@v4
       - run: tflint --init
       - run: tflint --recursive
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.11.2"
+
+      - run: terraform init -backend=false
+
+      # Mocked provider: variables, resources, trust policy, and the properties the two policy files must keep.
+      - run: terraform test
+
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.11.2"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install 'moto[server]==5.2.6'
+
+      # The real AWS provider against a moto server: apply, switch content scanning off and on, destroy.
+      - run: tests/integration/run.sh

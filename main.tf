@@ -4,6 +4,11 @@ locals {
   # replace it wholesale with a policy document you control.
   scanner_policy = var.override_policy_json != null ? var.override_policy_json : file("${path.module}/policy.json")
 
+  # The content reads (Lambda code and layers, container image layers, CloudWatch log events) live in their own
+  # policy so an account can opt out of secret and vulnerability scanning of stored content. Generated from
+  # Fencer's single source of truth (do not edit content_policy.json by hand).
+  content_policy = file("${path.module}/content_policy.json")
+
   managed_policy_arns = [
     "arn:aws:iam::aws:policy/job-function/ViewOnlyAccess",
     "arn:aws:iam::aws:policy/AWSSecurityHubReadOnlyAccess",
@@ -18,6 +23,16 @@ resource "aws_iam_policy" "additional_view" {
   path        = var.role_path
   description = "Additional read-only permissions Fencer's configuration scanning requires."
   policy      = local.scanner_policy
+  tags        = var.tags
+}
+
+resource "aws_iam_policy" "content_scan" {
+  count = var.enable_content_scanning ? 1 : 0
+
+  name        = var.content_policy_name
+  path        = var.role_path
+  description = "Lets Fencer read stored content (Lambda code and layers, container image layers, CloudWatch log events) for secret and vulnerability scanning."
+  policy      = local.content_policy
   tags        = var.tags
 }
 
@@ -50,6 +65,13 @@ resource "aws_iam_role" "fencer_scanner" {
 resource "aws_iam_role_policy_attachment" "additional_view" {
   role       = aws_iam_role.fencer_scanner.name
   policy_arn = aws_iam_policy.additional_view.arn
+}
+
+resource "aws_iam_role_policy_attachment" "content_scan" {
+  count = var.enable_content_scanning ? 1 : 0
+
+  role       = aws_iam_role.fencer_scanner.name
+  policy_arn = aws_iam_policy.content_scan[0].arn
 }
 
 resource "aws_iam_role_policy_attachment" "managed" {
