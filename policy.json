@@ -137,7 +137,13 @@
         "wafv2:Get*",
         "wafv2:List*",
         "wellarchitected:Get*",
-        "wellarchitected:List*"
+        "wellarchitected:List*",
+        "appstream:DescribeFleets",
+        "bedrock-agentcore:ListMemories",
+        "codebuild:ListReportGroups",
+        "drs:DescribeJobs",
+        "glue:SearchTables",
+        "support:DescribeServices"
       ],
       "Resource": "*"
     },
