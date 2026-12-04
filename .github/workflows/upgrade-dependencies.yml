@@ -27,16 +27,18 @@ jobs:
           # plain x.y.z before it is used. The log never repeats a value that failed the check.
           semver='^[0-9]+\.[0-9]+\.[0-9]+$'
           latest="$(curl -fsSL https://api.releases.hashicorp.com/v1/releases/terraform/latest | jq -r .version)"
-          # CI sets terraform_version in several jobs; read the first and replace every occurrence.
-          current="$(sed -nE 's/.*terraform_version: "([0-9]+\.[0-9]+\.[0-9]+)".*/\1/p' .github/workflows/ci.yml | head -n 1)"
           printf "### Terraform CLI\n\n" >> update.log
-          if ! [[ "$latest" =~ $semver ]] || ! [[ "$current" =~ $semver ]]; then
-            printf "_Could not read a valid current and latest Terraform version; nothing changed._\n\n" >> update.log
-          elif [ "$latest" != "$current" ]; then
-            sed -i "s/terraform_version: \"${current//./\\.}\"/terraform_version: \"$latest\"/g" .github/workflows/ci.yml
-            printf "Bumped \`terraform_version\` in CI: \`%s\` -> \`%s\`.\n\n" "$current" "$latest" >> update.log
+          if ! [[ "$latest" =~ $semver ]]; then
+            printf "_Could not read a valid latest Terraform version; nothing changed._\n\n" >> update.log
           else
-            printf "_Already on the latest Terraform (%s)._\n\n" "$current" >> update.log
+            # CI sets terraform_version in several jobs; set every one of them, whatever each holds now.
+            before="$(grep -ohE 'terraform_version: "[0-9]+\.[0-9]+\.[0-9]+"' .github/workflows/ci.yml | sed -E 's/.*"(.*)"/\1/' | sort -u | paste -sd, -)"
+            sed -i -E "s/(terraform_version: \")[0-9]+\.[0-9]+\.[0-9]+(\")/\1${latest}\2/g" .github/workflows/ci.yml
+            if [ "$before" = "$latest" ]; then
+              printf "_Already on the latest Terraform (%s)._\n\n" "$latest" >> update.log
+            else
+              printf "Set \`terraform_version\` in CI to \`%s\` (was \`%s\`).\n\n" "$latest" "$before" >> update.log
+            fi
           fi
 
       - name: Upgrade the integration test emulator
@@ -60,8 +62,8 @@ jobs:
             if ! [[ "$latest" =~ $semver ]] || ! [[ "$current" =~ $semver ]]; then
               printf "_Could not read a valid current and latest moto version; nothing changed._\n\n" >> update.log
             elif [ "$latest" != "$current" ] && [ "$newest" = "$latest" ]; then
-              sed -i "s/moto\[server\]==${current//./\\.}/moto[server]==$latest/" .github/workflows/ci.yml
-              sed -i "s/^MOTO_VERSION=\"${current//./\\.}\"/MOTO_VERSION=\"$latest\"/" tests/integration/run.sh
+              sed -i -E "s/(moto\[server\]==)[0-9]+\.[0-9]+\.[0-9]+/\1${latest}/" .github/workflows/ci.yml
+              sed -i -E "s/^(MOTO_VERSION=\")[0-9]+\.[0-9]+\.[0-9]+(\")/\1${latest}\2/" tests/integration/run.sh
               printf "Bumped \`moto\` for the integration test: \`%s\` -> \`%s\`.\n\n" "$current" "$latest" >> update.log
             else
               printf "_Already on the newest moto release at least a week old (%s)._\n\n" "$current" >> update.log
