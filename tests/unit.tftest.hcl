@@ -21,7 +21,7 @@ mock_provider "aws" {
 }
 
 variables {
-  fencer_scanner_principal_arn = "arn:aws:iam::043309323342:role/scanner"
+  fencer_scanner_principal_arn = "arn:aws:iam::000000000000:role/fencer-scanner"
   external_id                  = "test-external-id"
 }
 
@@ -100,7 +100,7 @@ run "trust_policy_allows_only_the_fencer_principal_with_the_external_id" {
     condition = (
       length(data.aws_iam_policy_document.assume_role.statement[0].principals) == 1 &&
       toset([for principal in data.aws_iam_policy_document.assume_role.statement[0].principals : principal.type]) == toset(["AWS"]) &&
-      toset(flatten([for principal in data.aws_iam_policy_document.assume_role.statement[0].principals : tolist(principal.identifiers)])) == toset(["arn:aws:iam::043309323342:role/scanner"])
+      toset(flatten([for principal in data.aws_iam_policy_document.assume_role.statement[0].principals : tolist(principal.identifiers)])) == toset(["arn:aws:iam::000000000000:role/fencer-scanner"])
     )
     error_message = "Only the Fencer scanner principal can assume the role."
   }

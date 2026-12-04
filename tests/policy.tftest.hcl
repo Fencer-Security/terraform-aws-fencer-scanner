@@ -19,7 +19,7 @@ mock_provider "aws" {
 }
 
 variables {
-  fencer_scanner_principal_arn = "arn:aws:iam::043309323342:role/scanner"
+  fencer_scanner_principal_arn = "arn:aws:iam::000000000000:role/fencer-scanner"
   external_id                  = "test-external-id"
 }
 

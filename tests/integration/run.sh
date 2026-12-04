@@ -113,7 +113,7 @@ assert len(trust["Statement"]) == 1, "one trust statement"
 statement = trust["Statement"][0]
 assert statement["Effect"] == "Allow", statement
 assert statement["Action"] == "sts:AssumeRole", statement
-assert statement["Principal"] == {"AWS": "arn:aws:iam::043309323342:role/scanner"}, statement
+assert statement["Principal"] == {"AWS": "arn:aws:iam::000000000000:role/fencer-scanner"}, statement
 assert statement.get("Condition") == {"StringEquals": {"sts:ExternalId": "integration-external-id"}}, statement
 print("ok: only the Fencer principal can assume the role, and only with the external ID")
 PY
