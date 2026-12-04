@@ -1,0 +1,105 @@
+---
+name: Upgrade Weekly Dependencies
+
+on:
+  schedule:
+    - cron: 0 10 * * THU
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Initialize update log
+        run: |
+          : > update.log
+          printf "Automated weekly upgrades: Terraform CLI version in CI, the pinned test emulator version, and pinned GitHub Action SHAs.\n\n" >> update.log
+
+      - name: Upgrade Terraform version in CI
+        run: |
+          latest="$(curl -fsSL https://api.releases.hashicorp.com/v1/releases/terraform/latest | jq -r .version)"
+          # CI sets terraform_version in several jobs; read the first and replace every occurrence.
+          current="$(sed -nE 's/.*terraform_version: "([0-9.]+)".*/\1/p' .github/workflows/ci.yml | head -n 1)"
+          printf "### Terraform CLI\n\n" >> update.log
+          if [ -z "$current" ] || [ -z "$latest" ] || [ "$latest" = "null" ]; then
+            printf "_Could not read the current or latest Terraform version; nothing changed._\n\n" >> update.log
+          elif [ "$latest" != "$current" ]; then
+            sed -i "s/terraform_version: \"$current\"/terraform_version: \"$latest\"/g" .github/workflows/ci.yml
+            printf "Bumped \`terraform_version\` in CI: \`%s\` -> \`%s\`.\n\n" "$current" "$latest" >> update.log
+          else
+            printf "_Already on the latest Terraform (%s)._\n\n" "$current" >> update.log
+          fi
+
+      - name: Upgrade the integration test emulator
+        run: |
+          printf "### Test emulator (moto)\n\n" >> update.log
+          if ! grep -q 'moto\[server\]==' .github/workflows/ci.yml || [ ! -f tests/integration/run.sh ]; then
+            printf "_No emulator version is pinned._\n\n" >> update.log
+          else
+            current="$(grep -oE 'moto\[server\]==[0-9]+\.[0-9]+\.[0-9]+' .github/workflows/ci.yml | head -n 1 | sed 's/.*==//')"
+            # Newest stable release that has been on PyPI for at least a week.
+            cutoff="$(date -d '7 days ago' +%s)"
+            latest="$(curl -fsSL https://pypi.org/pypi/moto/json | jq -r --argjson cutoff "$cutoff" '
+              [.releases | to_entries[]
+                | select(.key | test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))
+                | select(.value | length > 0)
+                | {version: .key, uploaded: (.value[0].upload_time_iso_8601 | sub("\\.[0-9]+"; "") | fromdateiso8601)}
+                | select(.uploaded <= $cutoff)]
+              | sort_by(.version | split(".") | map(tonumber)) | last | .version // empty')"
+            newest="$(printf '%s\n%s\n' "$current" "$latest" | sort -V | tail -n 1)"
+            if [ -n "$current" ] && [ -n "$latest" ] && [ "$latest" != "$current" ] && [ "$newest" = "$latest" ]; then
+              sed -i "s/moto\[server\]==$current/moto[server]==$latest/" .github/workflows/ci.yml
+              sed -i "s/^MOTO_VERSION=\"$current\"/MOTO_VERSION=\"$latest\"/" tests/integration/run.sh
+              printf "Bumped \`moto\` for the integration test: \`%s\` -> \`%s\`.\n\n" "$current" "$latest" >> update.log
+            else
+              printf "_Already on the newest moto release at least a week old (%s)._\n\n" "$current" >> update.log
+            fi
+          fi
+
+      - name: Update pinned GitHub Action SHAs
+        env:
+          PINACT_VERSION: "3.10.1"
+          PINACT_SHA256: "c5234ff3a636cda47719c73ca33a0183a5f441581455eda8a0726e5030942b69"
+        run: |
+          curl -fsSL -o /tmp/pinact.tar.gz \
+              "https://github.com/suzuki-shunsuke/pinact/releases/download/v${PINACT_VERSION}/pinact_linux_amd64.tar.gz"
+          echo "${PINACT_SHA256}  /tmp/pinact.tar.gz" | sha256sum -c - >/dev/null
+          tar -xzf /tmp/pinact.tar.gz -C /tmp pinact
+          printf "### GitHub Action SHAs (pinact)\n\n" >> update.log
+          /tmp/pinact run --update >/tmp/pinact.out 2>&1 || true
+          if grep -q '^::notice' /tmp/pinact.out; then
+            printf "| File | Updated |\n|---|---|\n" >> update.log
+            sed -nE 's|^::notice file=([^,]+),line=[0-9]+,title=[^:]+::[[:space:]]*(.*)$|\1\x01\2|p' \
+                /tmp/pinact.out |
+                awk -F$'\x01' '{printf "| `%s` | `%s` |\n", $1, $2}' >> update.log
+          else
+            printf "_No action SHA updates needed._\n" >> update.log
+          fi
+
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: generate-token
+        with:
+          app-id: ${{ secrets.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+
+      - name: Create Pull Request
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        with:
+          token: ${{ steps.generate-token.outputs.token }}
+          commit-message: Upgrade dependencies
+          branch: bot/upgrade-dependencies
+          delete-branch: true
+          sign-commits: true
+          title: "Weekly dependency upgrades"
+          body-path: update.log
+          add-paths: |
+            .github/workflows/*.yml
+            tests/integration/run.sh
+          team-reviewers: |
+            engineering
