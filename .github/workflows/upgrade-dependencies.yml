@@ -23,14 +23,17 @@ jobs:
 
       - name: Upgrade Terraform version in CI
         run: |
+          # The latest version comes from an external API and is written into a workflow file, so it must be a
+          # plain x.y.z before it is used. The log never repeats a value that failed the check.
+          semver='^[0-9]+\.[0-9]+\.[0-9]+$'
           latest="$(curl -fsSL https://api.releases.hashicorp.com/v1/releases/terraform/latest | jq -r .version)"
           # CI sets terraform_version in several jobs; read the first and replace every occurrence.
-          current="$(sed -nE 's/.*terraform_version: "([0-9.]+)".*/\1/p' .github/workflows/ci.yml | head -n 1)"
+          current="$(sed -nE 's/.*terraform_version: "([0-9]+\.[0-9]+\.[0-9]+)".*/\1/p' .github/workflows/ci.yml | head -n 1)"
           printf "### Terraform CLI\n\n" >> update.log
-          if [ -z "$current" ] || [ -z "$latest" ] || [ "$latest" = "null" ]; then
-            printf "_Could not read the current or latest Terraform version; nothing changed._\n\n" >> update.log
+          if ! [[ "$latest" =~ $semver ]] || ! [[ "$current" =~ $semver ]]; then
+            printf "_Could not read a valid current and latest Terraform version; nothing changed._\n\n" >> update.log
           elif [ "$latest" != "$current" ]; then
-            sed -i "s/terraform_version: \"$current\"/terraform_version: \"$latest\"/g" .github/workflows/ci.yml
+            sed -i "s/terraform_version: \"${current//./\\.}\"/terraform_version: \"$latest\"/g" .github/workflows/ci.yml
             printf "Bumped \`terraform_version\` in CI: \`%s\` -> \`%s\`.\n\n" "$current" "$latest" >> update.log
           else
             printf "_Already on the latest Terraform (%s)._\n\n" "$current" >> update.log
@@ -39,6 +42,7 @@ jobs:
       - name: Upgrade the integration test emulator
         run: |
           printf "### Test emulator (moto)\n\n" >> update.log
+          semver='^[0-9]+\.[0-9]+\.[0-9]+$'
           if ! grep -q 'moto\[server\]==' .github/workflows/ci.yml || [ ! -f tests/integration/run.sh ]; then
             printf "_No emulator version is pinned._\n\n" >> update.log
           else
@@ -53,9 +57,11 @@ jobs:
                 | select(.uploaded <= $cutoff)]
               | sort_by(.version | split(".") | map(tonumber)) | last | .version // empty')"
             newest="$(printf '%s\n%s\n' "$current" "$latest" | sort -V | tail -n 1)"
-            if [ -n "$current" ] && [ -n "$latest" ] && [ "$latest" != "$current" ] && [ "$newest" = "$latest" ]; then
-              sed -i "s/moto\[server\]==$current/moto[server]==$latest/" .github/workflows/ci.yml
-              sed -i "s/^MOTO_VERSION=\"$current\"/MOTO_VERSION=\"$latest\"/" tests/integration/run.sh
+            if ! [[ "$latest" =~ $semver ]] || ! [[ "$current" =~ $semver ]]; then
+              printf "_Could not read a valid current and latest moto version; nothing changed._\n\n" >> update.log
+            elif [ "$latest" != "$current" ] && [ "$newest" = "$latest" ]; then
+              sed -i "s/moto\[server\]==${current//./\\.}/moto[server]==$latest/" .github/workflows/ci.yml
+              sed -i "s/^MOTO_VERSION=\"${current//./\\.}\"/MOTO_VERSION=\"$latest\"/" tests/integration/run.sh
               printf "Bumped \`moto\` for the integration test: \`%s\` -> \`%s\`.\n\n" "$current" "$latest" >> update.log
             else
               printf "_Already on the newest moto release at least a week old (%s)._\n\n" "$current" >> update.log
@@ -72,7 +78,16 @@ jobs:
           echo "${PINACT_SHA256}  /tmp/pinact.tar.gz" | sha256sum -c - >/dev/null
           tar -xzf /tmp/pinact.tar.gz -C /tmp pinact
           printf "### GitHub Action SHAs (pinact)\n\n" >> update.log
-          /tmp/pinact run --update >/tmp/pinact.out 2>&1 || true
+          # pinact exits 0 when it pins, updates, or has nothing to do, and non-zero on a real error (for example
+          # a failed lookup). Fail the run rather than open a pull request with partly pinned workflows. Its output
+          # goes to the job log only, not into the pull request body.
+          pinact_rc=0
+          /tmp/pinact run --update >/tmp/pinact.out 2>&1 || pinact_rc=$?
+          if [ "$pinact_rc" -ne 0 ]; then
+            cat /tmp/pinact.out >&2
+            echo "pinact exited with code $pinact_rc; no pull request was opened." >&2
+            exit 1
+          fi
           if grep -q '^::notice' /tmp/pinact.out; then
             printf "| File | Updated |\n|---|---|\n" >> update.log
             sed -nE 's|^::notice file=([^,]+),line=[0-9]+,title=[^:]+::[[:space:]]*(.*)$|\1\x01\2|p' \
