@@ -14,7 +14,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 WORK="$(mktemp -d)"
-MOTO_VERSION="5.2.6"
+MOTO_VERSION="5.2.7"
 ROLE="FencerScannerRole"
 ACCOUNT="123456789012"
 
