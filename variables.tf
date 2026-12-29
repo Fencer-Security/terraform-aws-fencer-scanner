@@ -65,6 +65,34 @@ variable "content_policy_name" {
   default     = "FencerContentScanPrivileges"
 }
 
+variable "resource_map_object_arns" {
+  type        = list(string)
+  description = "ARNs of the S3 objects that hold your Fencer resource maps. When set, the module adds a policy that grants s3:GetObject on these objects only. Leave empty to grant no object reads."
+  default     = []
+
+  validation {
+    condition     = alltrue([for arn in var.resource_map_object_arns : can(regex("^arn:aws[a-z-]*:s3:::[^/]+/.+$", arn))])
+    error_message = "Each resource_map_object_arns entry must be an S3 object ARN, such as arn:aws:s3:::my-bucket/fencer/resource-map.json."
+  }
+}
+
+variable "resource_map_kms_key_arns" {
+  type        = list(string)
+  description = "ARNs of the KMS keys that encrypt the resource map objects. When set, the module adds kms:Decrypt on these keys only. Leave empty if the objects use S3-managed keys."
+  default     = []
+
+  validation {
+    condition     = alltrue([for arn in var.resource_map_kms_key_arns : can(regex("^arn:aws[a-z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/.+$", arn))])
+    error_message = "Each resource_map_kms_key_arns entry must be a KMS key ARN (arn:aws:kms:<region>:<account>:key/<id>). Alias ARNs do not work for kms:Decrypt."
+  }
+}
+
+variable "resource_map_policy_name" {
+  type        = string
+  description = "Name of the customer-managed policy holding the resource map reads. Only created when resource_map_object_arns or resource_map_kms_key_arns is set."
+  default     = "FencerResourceMapReadPrivileges"
+}
+
 variable "enable_eks_container_scanning" {
   type        = bool
   description = "Grant the scanner role Kubernetes read access (EKS access entries) so Fencer can scan containers running in the listed EKS clusters."
