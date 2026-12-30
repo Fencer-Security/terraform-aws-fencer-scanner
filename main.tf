@@ -15,6 +15,23 @@ locals {
     "arn:aws:iam::aws:policy/SecurityAudit",
   ]
 
+  # Reads of the customer's own resource map objects (and the keys that encrypt them). These are per-customer
+  # ARNs, so they live in their own policy instead of the shared, generated policy.json.
+  resource_map_statements = concat(
+    length(var.resource_map_object_arns) > 0 ? [{
+      Sid      = "ReadResourceMapObjects"
+      Effect   = "Allow"
+      Action   = ["s3:GetObject"]
+      Resource = var.resource_map_object_arns
+    }] : [],
+    length(var.resource_map_kms_key_arns) > 0 ? [{
+      Sid      = "DecryptResourceMapObjects"
+      Effect   = "Allow"
+      Action   = ["kms:Decrypt"]
+      Resource = var.resource_map_kms_key_arns
+    }] : [],
+  )
+
   eks_cluster_names = var.enable_eks_container_scanning ? toset(var.eks_cluster_names) : toset([])
 }
 
@@ -34,6 +51,19 @@ resource "aws_iam_policy" "content_scan" {
   description = "Lets Fencer read stored content (Lambda code and layers, container image layers, CloudWatch log events) for secret and vulnerability scanning."
   policy      = local.content_policy
   tags        = var.tags
+}
+
+resource "aws_iam_policy" "resource_map_read" {
+  count = length(local.resource_map_statements) > 0 ? 1 : 0
+
+  name        = var.resource_map_policy_name
+  path        = var.role_path
+  description = "Lets Fencer read the resource map objects you list, and decrypt them with the KMS keys you list."
+  policy = jsonencode({
+    Version   = "2012-10-17"
+    Statement = local.resource_map_statements
+  })
+  tags = var.tags
 }
 
 data "aws_iam_policy_document" "assume_role" {
@@ -72,6 +102,13 @@ resource "aws_iam_role_policy_attachment" "content_scan" {
 
   role       = aws_iam_role.fencer_scanner.name
   policy_arn = aws_iam_policy.content_scan[0].arn
+}
+
+resource "aws_iam_role_policy_attachment" "resource_map_read" {
+  count = length(aws_iam_policy.resource_map_read)
+
+  role       = aws_iam_role.fencer_scanner.name
+  policy_arn = aws_iam_policy.resource_map_read[0].arn
 }
 
 resource "aws_iam_role_policy_attachment" "managed" {

@@ -71,6 +71,9 @@ Inputs and outputs mirror the module's variables/outputs documented below.
   `sts:AssumeRole`, conditioned on your `sts:ExternalId`.
 - Attachments of both customer-managed policies and of the AWS-managed `ViewOnlyAccess`,
   `AWSSecurityHubReadOnlyAccess`, and `SecurityAudit` policies.
+- Optionally, a customer-managed policy (`FencerResourceMapReadPrivileges`) that grants `s3:GetObject` on the
+  resource map objects and `kms:Decrypt` on the keys you list. It is only created when you set
+  `resource_map_object_arns` or `resource_map_kms_key_arns`.
 - Optionally, EKS access entries granting `AmazonEKSViewPolicy` (cluster scope) on the clusters you list,
   for container scanning.
 
@@ -150,6 +153,30 @@ Container scanning for ECS, Lambda, and ECR needs no extra configuration — the
 default, covers it. Only EKS requires the access entries enabled here. Clusters must use the `API` or
 `API_AND_CONFIG_MAP` authentication mode.
 
+### Resource maps in S3 (optional)
+
+Fencer can pull your resource map from an S3 object with the scanner role. List the objects, and the KMS keys
+that encrypt them if they use SSE-KMS:
+
+```hcl
+module "fencer_scanner" {
+  source  = "Fencer-Security/fencer-scanner/aws"
+  version = "~> 1.2"
+
+  fencer_scanner_principal_arn = "arn:aws:iam::000000000000:role/fencer-scanner"
+  external_id                  = "your-external-id-from-fencer"
+
+  resource_map_object_arns  = ["arn:aws:s3:::my-terraform-artifacts/fencer/resource-map.json"]
+  resource_map_kms_key_arns = ["arn:aws:kms:us-east-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab"]
+}
+```
+
+The module adds a separate policy, `FencerResourceMapReadPrivileges`, with `s3:GetObject` on those objects
+only and `kms:Decrypt` on those keys only. Object ARNs can use `*` in the key, such as
+`arn:aws:s3:::my-bucket/fencer/*`. Use key ARNs, not alias ARNs. With both inputs empty (the default), the
+module creates no extra policy and the plan does not change. If the bucket or key is in another account, its
+bucket policy or key policy must also allow the scanner role.
+
 ### Custom permissions
 
 By default the module attaches Fencer's configuration policy (`policy.json`) and content policy
@@ -188,6 +215,9 @@ module "fencer_scanner" {
 | `role_path` | Path for the IAM role and policy. | `string` | `"/"` | no |
 | `role_description` | Description applied to the IAM role. | `string` | `"Cross-account read-only access for Fencer configuration scanning."` | no |
 | `override_policy_json` | Full IAM policy document (JSON) to use instead of Fencer's default configuration policy. | `string` | `null` | no |
+| `resource_map_object_arns` | S3 object ARNs of your resource maps. Grants `s3:GetObject` on these objects only. | `list(string)` | `[]` | no |
+| `resource_map_kms_key_arns` | KMS key ARNs that encrypt the resource map objects. Grants `kms:Decrypt` on these keys only. | `list(string)` | `[]` | no |
+| `resource_map_policy_name` | Name of the customer-managed resource map policy. | `string` | `"FencerResourceMapReadPrivileges"` | no |
 | `enable_eks_container_scanning` | Grant EKS Kubernetes read access for container scanning. | `bool` | `false` | no |
 | `eks_cluster_names` | EKS clusters to grant read access to when the above is enabled. | `list(string)` | `[]` | no |
 | `tags` | Tags to apply to the created IAM resources. | `map(string)` | `{}` | no |

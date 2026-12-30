@@ -251,6 +251,106 @@ run "eks_cluster_names_are_ignored_while_disabled" {
   }
 }
 
+run "empty_resource_map_inputs_add_no_policy" {
+  command = apply
+
+  assert {
+    condition     = length(aws_iam_policy.resource_map_read) == 0 && length(aws_iam_role_policy_attachment.resource_map_read) == 0
+    error_message = "No resource map policy is created or attached while both inputs are empty."
+  }
+
+  assert {
+    condition     = aws_iam_policy.additional_view.policy == file("${path.module}/policy.json")
+    error_message = "The configuration policy is still policy.json."
+  }
+}
+
+run "resource_map_inputs_scope_the_policy_exactly" {
+  command = apply
+
+  variables {
+    resource_map_object_arns  = ["arn:aws:s3:::customer-maps/fencer/resource-map.json"]
+    resource_map_kms_key_arns = ["arn:aws:kms:us-east-1:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab"]
+    tags                      = { team = "security" }
+  }
+
+  assert {
+    condition = jsondecode(aws_iam_policy.resource_map_read[0].policy) == {
+      Version = "2012-10-17"
+      Statement = [
+        {
+          Sid      = "ReadResourceMapObjects"
+          Effect   = "Allow"
+          Action   = ["s3:GetObject"]
+          Resource = ["arn:aws:s3:::customer-maps/fencer/resource-map.json"]
+        },
+        {
+          Sid      = "DecryptResourceMapObjects"
+          Effect   = "Allow"
+          Action   = ["kms:Decrypt"]
+          Resource = ["arn:aws:kms:us-east-1:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab"]
+        },
+      ]
+    }
+    error_message = "The resource map policy grants s3:GetObject on the listed objects and kms:Decrypt on the listed keys, and nothing else."
+  }
+
+  assert {
+    condition = (
+      aws_iam_policy.resource_map_read[0].name == "FencerResourceMapReadPrivileges" &&
+      aws_iam_policy.resource_map_read[0].path == "/" &&
+      aws_iam_policy.resource_map_read[0].tags == tomap({ team = "security" })
+    )
+    error_message = "The resource map policy follows the module's naming, path and tagging."
+  }
+
+  assert {
+    condition     = aws_iam_role_policy_attachment.resource_map_read[0].policy_arn == aws_iam_policy.resource_map_read[0].arn
+    error_message = "The resource map policy is attached to the role."
+  }
+
+  assert {
+    condition     = aws_iam_policy.additional_view.policy == file("${path.module}/policy.json")
+    error_message = "The resource map inputs do not change the configuration policy."
+  }
+}
+
+run "resource_map_kms_keys_alone_grant_decrypt_only" {
+  command = apply
+
+  variables {
+    resource_map_kms_key_arns = ["arn:aws:kms:us-east-1:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab"]
+  }
+
+  assert {
+    condition = (
+      length(jsondecode(aws_iam_policy.resource_map_read[0].policy).Statement) == 1 &&
+      jsondecode(aws_iam_policy.resource_map_read[0].policy).Statement[0].Action == ["kms:Decrypt"]
+    )
+    error_message = "With only KMS keys set, the policy holds the decrypt statement and no object read."
+  }
+}
+
+run "a_resource_map_bucket_arn_is_rejected" {
+  command = plan
+
+  variables {
+    resource_map_object_arns = ["arn:aws:s3:::customer-maps"]
+  }
+
+  expect_failures = [var.resource_map_object_arns]
+}
+
+run "a_resource_map_kms_alias_arn_is_rejected" {
+  command = plan
+
+  variables {
+    resource_map_kms_key_arns = ["arn:aws:kms:us-east-1:123456789012:alias/fencer"]
+  }
+
+  expect_failures = [var.resource_map_kms_key_arns]
+}
+
 run "an_invalid_principal_arn_is_rejected" {
   command = plan
 

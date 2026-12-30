@@ -191,9 +191,10 @@ run "the_readme_documents_what_the_policies_grant" {
 run "both_policies_fit_the_role_policy_quotas" {
   command = plan
 
-  # A role takes at most 10 attached managed policies by default. The module attaches 5.
+  # A role takes at most 10 attached managed policies by default. The module attaches at most 6: the three
+  # AWS-managed ones, the configuration policy, the content policy and the resource map policy.
   assert {
-    condition     = length(aws_iam_role_policy_attachment.managed) + 2 <= 10
+    condition     = length(aws_iam_role_policy_attachment.managed) + 3 <= 10
     error_message = "The module attaches more managed policies than a role takes by default."
   }
 }
