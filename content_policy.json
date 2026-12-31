@@ -7,7 +7,6 @@
       "Action": [
         "lambda:GetFunction",
         "lambda:GetLayerVersion",
-        "lambda:GetLayerVersionByArn",
         "ecr:BatchGetImage",
         "ecr:GetDownloadUrlForLayer",
         "ecr:GetAuthorizationToken",

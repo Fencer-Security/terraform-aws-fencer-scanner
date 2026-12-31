@@ -88,8 +88,7 @@ hand.
 | Action | What it lets Fencer do |
 | --- | --- |
 | `lambda:GetFunction` | Download a Lambda function's code and read its container image URI, for secret checks and to link functions to images. |
-| `lambda:GetLayerVersion` | Download Lambda layer content, for secret checks. |
-| `lambda:GetLayerVersionByArn` | Download Lambda layer content from a layer ARN, for secret checks. |
+| `lambda:GetLayerVersion` | Download Lambda layer content, by name or by layer ARN, for secret checks. |
 | `ecr:BatchGetImage` | Read container image manifests, for secret checks and vulnerability scanning. |
 | `ecr:GetDownloadUrlForLayer` | Download container image layers, for secret checks and vulnerability scanning. |
 | `ecr:GetAuthorizationToken` | Sign in to the account's container registry so Fencer can pull images. |
